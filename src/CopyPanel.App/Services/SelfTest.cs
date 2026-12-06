@@ -90,6 +90,42 @@ public static class SelfTest
             using (var x = new System.Windows.Xps.Packaging.XpsDocument(nupXps, FileAccess.Read))
                 Ok(x.GetFixedDocumentSequence().DocumentPaginator.PageCount == 2, "XPS 4 on 1 (5 halaman) = 2 sisi");
 
+            // 3d) Fase 3 — Booklet: 10 halaman → booklet A5 di A4, 12 halaman (2 kosong), 3 lembar bolak-balik tepi pendek
+            SamplePdf.Write(Path.Combine(dir, "sepuluh.pdf"), Enumerable.Repeat((210.0, 297.0), 10).ToArray());
+            var tenJob = new Job();
+            tenJob.AddDocument(importer.Import(Path.Combine(dir, "sepuluh.pdf"), false));
+            var bookOpt = new PrintOptions { Paper = PaperSize.A4, Layout = LayoutMode.Booklet, Duplex = DuplexMode.ShortEdge };
+            var bookSides = CopyPanel.Core.Layout.SheetComposer.Compose(tenJob.Pages.ToList(), bookOpt);
+            var order = string.Join(" ", CopyPanel.Core.Layout.SheetComposer.BookletOrder(10).Select(s => $"({(s.Left < 0 ? "-" : (s.Left + 1).ToString())},{(s.Right < 0 ? "-" : (s.Right + 1).ToString())})"));
+            Ok(bookSides.Count == 6, $"Booklet 10 hal = 6 sisi / 3 lembar; urutan sisi {order}");
+            var bookXps = Path.Combine(dir, "uji_booklet.xps");
+            await ps.WriteXpsAsync(tenJob.Pages.ToList(), bookOpt, bookXps);
+            using (var x = new System.Windows.Xps.Packaging.XpsDocument(bookXps, FileAccess.Read))
+                Ok(x.GetFixedDocumentSequence().DocumentPaginator.PageCount == 6, "XPS booklet = 6 halaman");
+            SavePng(tenJob.Pages.ToList(), bookSides[2], bookOpt, Path.Combine(dir, "uji_booklet_sisi3.png"));
+
+            // 3e) Book → 2 Pages: scan A3 mendatar → 2 halaman A4 ukuran asli
+            SamplePdf.Write(Path.Combine(dir, "buku.pdf"), (420, 297));
+            var bookScan = new Job();
+            bookScan.AddDocument(importer.Import(Path.Combine(dir, "buku.pdf"), false));
+            Ok(bookScan.SplitBook(bookScan.Pages[0]) && bookScan.Pages.Count == 2, "Buku → 2 hal: 1 scan A3 jadi 2 halaman");
+            var splitSides = CopyPanel.Core.Layout.SheetComposer.Compose(bookScan.Pages.ToList(), new PrintOptions());
+            Ok(splitSides.All(s => Math.Abs(s.Items[0].Placement.Scale - 1) < 0.01), "Halaman hasil pisah dicetak A4 100%");
+
+            // 3f) Ulang otomatis KTP + efek (hapus tepi, geser, cermin, negatif)
+            var repOpt = new PrintOptions { Layout = LayoutMode.RepeatAuto };
+            var repSides = CopyPanel.Core.Layout.SheetComposer.Compose(idJob.Pages.Take(1).ToList(), repOpt);
+            Ok(repSides[0].Items.Count == 10, $"Ulang otomatis KTP: {repSides[0].Items.Count} kartu ukuran asli di A4");
+            SavePng(idJob.Pages.Take(1).ToList(), repSides[0], repOpt, Path.Combine(dir, "uji_ulang_ktp.png"));
+            var fxOpt = new PrintOptions
+            {
+                Effects = new PageEffects(EraseTop: 20, EraseLeft: 20, ShiftX: 10, Mirror: true),
+                Adjust = new ImageAdjustments(Negative: true),
+            };
+            var fxSides = CopyPanel.Core.Layout.SheetComposer.Compose(job.Pages.Take(1).ToList(), fxOpt);
+            SavePng(job.Pages.Take(1).ToList(), fxSides[0], fxOpt, Path.Combine(dir, "uji_efek.png"));
+            Ok(Math.Abs(fxSides[0].Items[0].Placement.X - 10) < 0.1, $"Geser 10 mm diterapkan (X = {fxSides[0].Items[0].Placement.X:0.00} mm)");
+
             // 4) Printer Canon: validasi PrintTicket tanpa mencetak
             var printers = ps.GetPrinterNames();
             log.AppendLine("Printer: " + string.Join(" | ", printers));
@@ -127,10 +163,12 @@ public static class SelfTest
         return fails == 0 ? 0 : 1;
     }
 
-    /// <summary>Render sisi ID card (4 px/mm), cek titik 1,5 mm di dalam tiap sudut kartu = abu-abu dan 1,5 mm di luar = putih.</summary>
-    static bool IdCardPixelsOk(IReadOnlyList<JobPage> pages, CopyPanel.Core.Layout.SheetSide side, PrintOptions o, string png)
+    static void SavePng(IReadOnlyList<JobPage> pages, CopyPanel.Core.Layout.SheetSide side, PrintOptions o, string png) =>
+        RenderSide(pages, side, o, png, 3);
+
+    /// <summary>Render satu sisi ke PNG (<paramref name="pxPerMm"/> piksel per mm), kembalikan pikselnya (BGRA).</summary>
+    static (byte[] Px, int W, int H) RenderSide(IReadOnlyList<JobPage> pages, CopyPanel.Core.Layout.SheetSide side, PrintOptions o, string png, double pxPerMm)
     {
-        const double pxPerMm = 4;
         var drawing = SheetRenderer.RenderSide(pages, side, o, 150, whitePaper: true);
         var visual = new System.Windows.Media.DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -146,6 +184,14 @@ public static class SelfTest
         using (var f = File.Create(png)) enc.Save(f);
         var px = new byte[w * h * 4];
         rtb.CopyPixels(px, w * 4, 0);
+        return (px, w, h);
+    }
+
+    /// <summary>Render sisi ID card (4 px/mm), cek titik 1,5 mm di dalam tiap sudut kartu = abu-abu dan 1,5 mm di luar = putih.</summary>
+    static bool IdCardPixelsOk(IReadOnlyList<JobPage> pages, CopyPanel.Core.Layout.SheetSide side, PrintOptions o, string png)
+    {
+        const double pxPerMm = 4;
+        var (px, w, _) = RenderSide(pages, side, o, png, pxPerMm);
         int Gray(double xMm, double yMm) { int i = ((int)(yMm * pxPerMm) * w + (int)(xMm * pxPerMm)) * 4; return px[i + 1]; }
         foreach (var it in side.Items)
         {

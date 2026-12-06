@@ -32,7 +32,7 @@ public static class ImageProcessor
         return new RasterImage(img.Width, img.Height, img.Format, px, img.Dpi, img.Stride);
     }
 
-    /// <summary>Tabel nada 0..255: jenis original lalu kepekatan.</summary>
+    /// <summary>Tabel nada 0..255: jenis original, kepekatan, lalu negatif.</summary>
     public static byte[] BuildLut(ImageAdjustments adjust)
     {
         var a = adjust.Clamped();
@@ -52,6 +52,7 @@ public static class ImageProcessor
             };
             x = Math.Clamp(x, 0, 1);
             x = Math.Pow(x, gamma);
+            if (a.Negative) x = 1 - x; // Nega/Posi
             lut[v] = (byte)Math.Round(Math.Clamp(x, 0, 1) * 255);
         }
         return lut;

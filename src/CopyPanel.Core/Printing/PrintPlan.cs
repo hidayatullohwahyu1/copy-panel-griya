@@ -27,6 +27,10 @@ public static class PrintPlan
         {
             LayoutMode.Normal => "",
             LayoutMode.IdCard => " · ID card",
+            LayoutMode.Booklet => " · booklet",
+            LayoutMode.Repeat4 => " · ulang 2×2",
+            LayoutMode.Repeat9 => " · ulang 3×3",
+            LayoutMode.RepeatAuto => " · ulang otomatis",
             _ => $" · {o.Layout.PagesPerSide()} on 1",
         };
         string source = o.Source == PaperSource.Auto ? "" : $" · {o.Source.Name}";

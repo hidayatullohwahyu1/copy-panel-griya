@@ -158,6 +158,7 @@
                     <Button Content="Geser ▶" Command="{Binding MovePageRightCommand}"/>
                     <Button Content="⟳ Putar 90°" Command="{Binding RotatePageCommand}"/>
                     <Button Content="⟳ Putar semua" Command="{Binding RotateAllCommand}"/>
+                    <Button Content="📖 Buku → 2 hal" Command="{Binding SplitBookCommand}" ToolTip="Book → 2 Pages: scan buku terbuka (mendatar) dipotong jadi halaman kiri &amp; kanan"/>
                     <Button Content="🗑 Hapus halaman" Command="{Binding RemovePageCommand}"/>
                     <Button Content="Kosongkan Job" Command="{Binding ClearJobCommand}"/>
                 </WrapPanel>
@@ -218,6 +219,47 @@
                                 <TextBlock DockPanel.Dock="Right" Text="Tajam" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0"/>
                                 <Slider Minimum="-3" Maximum="3" Value="{Binding Sharpness}" TickFrequency="1" IsSnapToTickEnabled="True" TickPlacement="BottomRight" VerticalAlignment="Center"/>
                             </DockPanel>
+
+                            <Expander Margin="0,10,0,0" FontSize="14">
+                                <Expander.Header>
+                                    <StackPanel>
+                                        <TextBlock Text="Tepi, jilid, geser, cermin, negatif" FontWeight="Bold" FontSize="15"/>
+                                        <TextBlock Text="{Binding EffectsSummary}" Foreground="#1D4ED8" FontSize="12" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Expander.Header>
+                                <StackPanel Margin="4,6,0,0">
+                                    <TextBlock Text="Hapus tepi original (Erase Frame), mm" FontWeight="SemiBold" Margin="2,2"/>
+                                    <UniformGrid Columns="4">
+                                        <StackPanel Margin="2"><TextBlock Text="Atas" FontSize="12"/><TextBox Text="{Binding EraseTop, UpdateSourceTrigger=PropertyChanged, Delay=300}" MinHeight="34" VerticalContentAlignment="Center"/></StackPanel>
+                                        <StackPanel Margin="2"><TextBlock Text="Bawah" FontSize="12"/><TextBox Text="{Binding EraseBottom, UpdateSourceTrigger=PropertyChanged, Delay=300}" MinHeight="34" VerticalContentAlignment="Center"/></StackPanel>
+                                        <StackPanel Margin="2"><TextBlock Text="Kiri" FontSize="12"/><TextBox Text="{Binding EraseLeft, UpdateSourceTrigger=PropertyChanged, Delay=300}" MinHeight="34" VerticalContentAlignment="Center"/></StackPanel>
+                                        <StackPanel Margin="2"><TextBlock Text="Kanan" FontSize="12"/><TextBox Text="{Binding EraseRight, UpdateSourceTrigger=PropertyChanged, Delay=300}" MinHeight="34" VerticalContentAlignment="Center"/></StackPanel>
+                                    </UniformGrid>
+                                    <UniformGrid Columns="4">
+                                        <Button Content="0" Command="{Binding SetEraseAllCommand}" CommandParameter="0"/>
+                                        <Button Content="5" Command="{Binding SetEraseAllCommand}" CommandParameter="5"/>
+                                        <Button Content="10" Command="{Binding SetEraseAllCommand}" CommandParameter="10"/>
+                                        <Button Content="20" Command="{Binding SetEraseAllCommand}" CommandParameter="20"/>
+                                    </UniformGrid>
+
+                                    <TextBlock Text="Margin jilid (Gutter), mm" FontWeight="SemiBold" Margin="2,8,2,2"/>
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Right" Content="di atas" IsChecked="{Binding GutterTop}" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                                        <TextBox Text="{Binding Gutter, UpdateSourceTrigger=PropertyChanged, Delay=300}" MinHeight="34" VerticalContentAlignment="Center" Margin="2"/>
+                                    </DockPanel>
+                                    <TextBlock Text="Kiri (bawaan) atau atas; di sisi belakang bolak-balik otomatis pindah ke seberang." FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="2,0"/>
+
+                                    <TextBlock Text="Geser isi (Shift), mm — kanan / bawah positif" FontWeight="SemiBold" Margin="2,8,2,2"/>
+                                    <UniformGrid Columns="2">
+                                        <StackPanel Margin="2"><TextBlock Text="Mendatar (X)" FontSize="12"/><TextBox Text="{Binding ShiftX, UpdateSourceTrigger=PropertyChanged, Delay=300}" MinHeight="34" VerticalContentAlignment="Center"/></StackPanel>
+                                        <StackPanel Margin="2"><TextBlock Text="Tegak (Y)" FontSize="12"/><TextBox Text="{Binding ShiftY, UpdateSourceTrigger=PropertyChanged, Delay=300}" MinHeight="34" VerticalContentAlignment="Center"/></StackPanel>
+                                    </UniformGrid>
+
+                                    <CheckBox Content="Cermin (Mirror Image)" IsChecked="{Binding Mirror}" Margin="4,8,4,2"/>
+                                    <CheckBox Content="Negatif (Nega/Posi)" IsChecked="{Binding Negative}" Margin="4,2,4,4"/>
+                                    <Button Content="Kembalikan semua ke 0" HorizontalAlignment="Left" Command="{Binding ResetEffectsCommand}"/>
+                                </StackPanel>
+                            </Expander>
 
                             <TextBlock Style="{StaticResource H}" Text="Warna"/>
                             <StackPanel Orientation="Horizontal">

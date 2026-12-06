@@ -12,7 +12,7 @@ public sealed partial class PageItem : ObservableObject
     [ObservableProperty] private ImageSource? _thumbnail;
     [ObservableProperty] private int _number;
     [ObservableProperty] private string _sideText = "";
-    public string SizeText => StandardSizes.Describe(Page.OriginalSize);
+    public string SizeText => StandardSizes.Describe(Page.EffectiveSize) + (Page.CropName.Length > 0 ? " · " + Page.CropName : "");
 
     public string Label => Page.Label;
     public int Rotation => Page.Rotation;

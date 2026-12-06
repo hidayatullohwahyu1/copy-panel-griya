@@ -9,13 +9,22 @@ public sealed class JobPage
     /// <summary>Putaran manual searah jarum jam: 0, 90, 180, 270.</summary>
     public int Rotation { get; private set; }
 
-    public JobPage(SourceDocument document, int pageIndex, int rotation = 0)
+    public JobPage(SourceDocument document, int pageIndex, int rotation = 0, PageRegion? crop = null, string cropName = "")
     {
         if (pageIndex < 0 || pageIndex >= document.PageCount) throw new ArgumentOutOfRangeException(nameof(pageIndex));
-        Document = document; PageIndex = pageIndex; Rotation = NormalizeRotation(rotation);
+        Document = document; PageIndex = pageIndex; Rotation = NormalizeRotation(rotation); Crop = crop; CropName = cropName;
     }
 
     public SizeMm OriginalSize => Document.Source.GetPageSize(PageIndex);
+
+    /// <summary>Bagian halaman yang dipakai (mis. separuh kiri hasil Book → 2 Pages). Null = halaman penuh.</summary>
+    public PageRegion? Crop { get; }
+    /// <summary>Nama bagian untuk label, mis. "kiri" / "kanan".</summary>
+    public string CropName { get; }
+    /// <summary>Bagian halaman yang dicetak: potongan atau halaman penuh.</summary>
+    public PageRegion SourceRegion => Crop ?? PageRegion.Whole(OriginalSize);
+    /// <summary>Ukuran yang dicetak (mm), sebelum putaran.</summary>
+    public SizeMm EffectiveSize => SourceRegion.Size;
 
     /// <summary>Letak kartu di halaman ini (hasil deteksi untuk Copy ID Card). Null = belum/ tidak terdeteksi.</summary>
     public PageRegion? Card { get; set; }
@@ -26,7 +35,7 @@ public sealed class JobPage
 
     public static int NormalizeRotation(int deg) => ((deg % 360) + 360) % 360 / 90 * 90;
 
-    public string Label => $"{Document.DisplayName} · hal {PageIndex + 1}";
+    public string Label => $"{Document.DisplayName} · hal {PageIndex + 1}{(CropName.Length > 0 ? " " + CropName : "")}";
 }
 
 public readonly record struct SizeMm(double Width, double Height)

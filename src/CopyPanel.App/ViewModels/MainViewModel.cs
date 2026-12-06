@@ -56,6 +56,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         new Choice<LayoutMode>(LayoutMode.FourUp, "4 on 1"),
         new Choice<LayoutMode>(LayoutMode.EightUp, "8 on 1"),
         new Choice<LayoutMode>(LayoutMode.IdCard, "🪪 Kartu ID / KTP"),
+        new Choice<LayoutMode>(LayoutMode.Booklet, "📖 Booklet"),
+        new Choice<LayoutMode>(LayoutMode.Repeat4, "Ulang 2×2"),
+        new Choice<LayoutMode>(LayoutMode.Repeat9, "Ulang 3×3"),
+        new Choice<LayoutMode>(LayoutMode.RepeatAuto, "Ulang otomatis"),
     };
     public IReadOnlyList<Choice<OriginalType>> TypeChoices { get; } = new[]
     {
@@ -90,6 +94,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int _density;
     [ObservableProperty] private int _sharpness;
     [ObservableProperty] private string _layoutHint = "";
+
+    // Fase 3: tepi & posisi (mm), cermin, negatif
+    [ObservableProperty] private double _eraseTop;
+    [ObservableProperty] private double _eraseBottom;
+    [ObservableProperty] private double _eraseLeft;
+    [ObservableProperty] private double _eraseRight;
+    [ObservableProperty] private double _gutter;
+    [ObservableProperty] private bool _gutterTop;
+    [ObservableProperty] private double _shiftX;
+    [ObservableProperty] private double _shiftY;
+    [ObservableProperty] private bool _mirror;
+    [ObservableProperty] private bool _negative;
+    [ObservableProperty] private string _effectsSummary = "";
 
     /// <summary>Susunan sisi kertas terakhir (untuk nomor lembar & ringkasan).</summary>
     IReadOnlyList<SheetSide> _sides = Array.Empty<SheetSide>();
@@ -230,7 +247,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RenumberPages();
         UpdateSummary();
         RefreshPreview();
-        if (SelectedLayout.Value == LayoutMode.IdCard && JobPages.Any(p => !p.Page.CardChecked)) _ = DetectCardsAsync();
+        if (UsesCards(SelectedLayout.Value) && JobPages.Any(p => !p.Page.CardChecked)) _ = DetectCardsAsync();
     }
 
     /// <summary>Copy ID Card: cari letak kartu di tiap halaman yang belum diperiksa (di latar belakang).</summary>
@@ -244,20 +261,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Status = $"Mencari kartu di {todo.Count} halaman…";
             var found = await Task.Run(() => todo.Select(p =>
             {
-                try { return (Page: p, Card: CardDetector.DetectOnPage(p.Document.Source, p.PageIndex)); }
+                try { return (Page: p, Card: p.Crop != null ? null : CardDetector.DetectOnPage(p.Document.Source, p.PageIndex)); }
                 catch (Exception ex) { Log.Warn("Deteksi kartu: " + ex.Message); return (Page: p, Card: (PageRegion?)null); }
             }).ToList());
             foreach (var (page, card) in found) { page.Card = card; page.CardChecked = true; }
             int missing = found.Count(f => f.Card == null && !IsCardSizedPage(f.Page));
-            Status = missing == 0
-                ? $"Kartu ditemukan di {found.Count} halaman — dicetak ukuran asli."
-                : $"⚠ Kartu tidak terdeteksi di {missing} halaman. Pastikan kaca bersih dan tutup mesin tertutup saat scan.";
+            if (SelectedLayout.Value != LayoutMode.IdCard)
+                Status = $"Kartu ditemukan di {found.Count - missing} dari {found.Count} halaman; halaman lain diulang utuh.";
+            else
+                Status = missing == 0
+                    ? $"Kartu ditemukan di {found.Count} halaman — dicetak ukuran asli."
+                    : $"⚠ Kartu tidak terdeteksi di {missing} halaman. Pastikan kaca bersih dan tutup mesin tertutup saat scan.";
         }
         finally { _cardGate.Release(); }
         RefreshLayout();
     }
 
-    static bool IsCardSizedPage(JobPage p) => Math.Max(p.OriginalSize.Width, p.OriginalSize.Height) <= CardDetector.MaxSideMm;
+    static bool IsCardSizedPage(JobPage p) => p.Crop != null || Math.Max(p.EffectiveSize.Width, p.EffectiveSize.Height) <= CardDetector.MaxSideMm;
+
+    /// <summary>Tata letak yang memakai kartu terdeteksi: Copy ID Card dan ulang otomatis (mis. KTP 10× di A4).</summary>
+    static bool UsesCards(LayoutMode m) => m is LayoutMode.IdCard or LayoutMode.RepeatAuto;
 
     void RenumberPages()
     {
@@ -357,7 +380,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 {
                     var size = page.OriginalSize;
                     double dpi = Math.Clamp(140 / (Math.Max(size.Width, size.Height) / 25.4), 8, 72);
-                    return SheetRenderer.ToBitmap(page.Document.Source.Render(page.PageIndex, dpi, false));
+                    var full = SheetRenderer.ToBitmap(page.Document.Source.Render(page.PageIndex, dpi, false));
+                    return page.Crop is PageRegion c ? SheetRenderer.Crop(full, c, size) : full;
                 });
                 item.Thumbnail = img;
             }
@@ -394,9 +418,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Paper = SelectedPaper,
         Source = SelectedSource,
         Layout = SelectedLayout.Value,
-        Adjust = new ImageAdjustments(Density, Sharpness, SelectedType.Value),
+        Adjust = new ImageAdjustments(Density, Sharpness, SelectedType.Value, Negative),
+        Effects = new PageEffects(EraseTop, EraseBottom, EraseLeft, EraseRight, Gutter, GutterTop ? GutterSide.Top : GutterSide.Left, ShiftX, ShiftY, Mirror).Clamped(),
         Copies = copies ?? Copies,
-        Duplex = SelectedDuplex.Value,
+        // Booklet selalu bolak-balik tepi pendek (dilipat di tengah).
+        Duplex = SelectedLayout.Value == LayoutMode.Booklet ? DuplexMode.ShortEdge : SelectedDuplex.Value,
         Scale = SelectedScale.Value,
         Color = IsMonochrome ? ColorMode.Monochrome : ColorMode.Color,
         Collate = Collate,
@@ -466,9 +492,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedDuplexChanged(Choice<DuplexMode> value) => RefreshLayout();
     partial void OnSelectedLayoutChanged(Choice<LayoutMode> value)
     {
+        if (value.Value == LayoutMode.Booklet) SelectedDuplex = DuplexChoices.First(d => d.Value == DuplexMode.ShortEdge);
         LayoutHint = value.Value switch
         {
             LayoutMode.IdCard => "Scan 2×: depan lalu belakang (kartu boleh di mana saja di kaca). Kartu dicari otomatis, diluruskan, dan dicetak ukuran asli: depan di atas, belakang di bawah.",
+            LayoutMode.Booklet => "Halaman disusun 2 per sisi, bolak-balik tepi pendek. Tumpuk hasilnya, lipat di tengah → buku (A4 jadi A5). Halaman kosong ditambah otomatis sampai kelipatan 4.",
+            LayoutMode.Repeat4 or LayoutMode.Repeat9 => "Setiap halaman diulang memenuhi 1 sisi kertas (diperkecil).",
+            LayoutMode.RepeatAuto => "Setiap halaman diulang ukuran asli sebanyak yang muat (kartu/KTP dicari otomatis), jarak 3 mm untuk digunting.",
             LayoutMode.TwoUp or LayoutMode.FourUp or LayoutMode.EightUp => $"{value.Value.PagesPerSide()} halaman diperkecil ke 1 sisi kertas, urut kiri→kanan, atas→bawah.",
             _ => "",
         };
@@ -487,6 +517,57 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     void ResetAdjust() { Density = 0; Sharpness = 0; SelectedType = TypeChoices[0]; }
+
+    partial void OnEraseTopChanged(double value) => OnEffectsChanged();
+    partial void OnEraseBottomChanged(double value) => OnEffectsChanged();
+    partial void OnEraseLeftChanged(double value) => OnEffectsChanged();
+    partial void OnEraseRightChanged(double value) => OnEffectsChanged();
+    partial void OnGutterChanged(double value) => OnEffectsChanged();
+    partial void OnGutterTopChanged(bool value) => OnEffectsChanged();
+    partial void OnShiftXChanged(double value) => OnEffectsChanged();
+    partial void OnShiftYChanged(double value) => OnEffectsChanged();
+    partial void OnMirrorChanged(bool value) => OnEffectsChanged();
+    partial void OnNegativeChanged(bool value) => OnEffectsChanged();
+
+    void OnEffectsChanged()
+    {
+        var e = CurrentOptions().Effects;
+        var parts = new List<string>();
+        if (e.HasErase) parts.Add($"hapus tepi {e.EraseTop:0}/{e.EraseBottom:0}/{e.EraseLeft:0}/{e.EraseRight:0} mm");
+        if (e.Gutter > 0) parts.Add($"jilid {(e.GutterSide == GutterSide.Top ? "atas" : "kiri")} {e.Gutter:0} mm");
+        if (e.ShiftX != 0 || e.ShiftY != 0) parts.Add($"geser {e.ShiftX:+0;-0;0}, {e.ShiftY:+0;-0;0} mm");
+        if (e.Mirror) parts.Add("cermin");
+        if (Negative) parts.Add("negatif");
+        EffectsSummary = parts.Count == 0 ? "" : "Aktif: " + string.Join(" · ", parts);
+        RefreshLayout();
+    }
+
+    [RelayCommand]
+    void ResetEffects()
+    {
+        EraseTop = EraseBottom = EraseLeft = EraseRight = 0;
+        Gutter = 0; GutterTop = false; ShiftX = ShiftY = 0; Mirror = false; Negative = false;
+    }
+
+    /// <summary>Hapus tepi yang sama di keempat sisi (tombol cepat).</summary>
+    [RelayCommand]
+    void SetEraseAll(string? mm)
+    {
+        if (!double.TryParse(mm, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) return;
+        EraseTop = EraseBottom = EraseLeft = EraseRight = v;
+    }
+
+    /// <summary>Book → 2 Pages: halaman terpilih (bila mendatar), atau semua halaman mendatar di job.</summary>
+    [RelayCommand]
+    void SplitBook()
+    {
+        var targets = SelectedPage != null && BookSplit.LooksLikeOpenBook(SelectedPage.Page)
+            ? new List<JobPage> { SelectedPage.Page }
+            : JobPages.Select(p => p.Page).Where(BookSplit.LooksLikeOpenBook).ToList();
+        if (targets.Count == 0) { Status = "Tidak ada halaman mendatar (buku terbuka) untuk dipisah. Putar dulu bila perlu."; return; }
+        foreach (var p in targets) _job.SplitBook(p);
+        Status = $"📖 {targets.Count} scan buku dipisah menjadi {targets.Count * 2} halaman (kiri/kanan).";
+    }
     partial void OnSelectedScaleChanged(Choice<ScaleMode> value) => RefreshPreview();
     partial void OnIsMonochromeChanged(bool value) => RefreshPreview();
     partial void OnAutoRotateChanged(bool value) => RefreshPreview();
@@ -544,12 +625,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         try
         {
-            if (options.Layout == LayoutMode.IdCard)
+            if (UsesCards(options.Layout))
             {
                 BusyText = "Mencari kartu…";
                 await DetectCardsAsync();
                 var lost = pages.Select((p, i) => (p, i)).Where(x => x.p.Card == null && !IsCardSizedPage(x.p)).Select(x => x.i + 1).ToList();
-                if (lost.Count > 0 && !_dialogs.Confirm($"Kartu tidak terdeteksi di halaman {string.Join(", ", lost)}.\nHalaman itu akan dicetak penuh (diperkecil), bukan ukuran kartu.\n\nTetap cetak?", "Copy ID Card"))
+                if (options.Layout == LayoutMode.IdCard && lost.Count > 0 && !_dialogs.Confirm($"Kartu tidak terdeteksi di halaman {string.Join(", ", lost)}.\nHalaman itu akan dicetak penuh (diperkecil), bukan ukuran kartu.\n\nTetap cetak?", "Copy ID Card"))
                 { Status = "Cetak dibatalkan. Scan ulang kartu dengan tutup mesin tertutup."; return; }
             }
             BusyText = "Memeriksa printer…";

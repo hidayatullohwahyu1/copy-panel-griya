@@ -26,6 +26,14 @@ Alur: `Mesin: Scan to Folder (SMB)` → `hot folder di PC` → `Copy Panel` → 
 - **Olah gambar**: Jenis original (Teks + Foto / Teks / Foto), Kepekatan −4..+4, Ketajaman −3..+3; pratinjau ikut berubah.
 - **Beda ukuran original**: skala Otomatis per halaman (ukuran asli bila muat, diperkecil bila tidak).
 
+## Fase 3 (selesai)
+- **Booklet**: halaman disusun 2 per sisi dan otomatis bolak-balik tepi pendek; tumpuk, lipat di tengah → buku
+  (A4 jadi A5). Halaman kosong ditambah di akhir sampai kelipatan 4 (10 halaman → 12, 3 lembar).
+- **Buku → 2 hal** (Book → 2 Pages): scan buku terbuka (mendatar) dipotong jadi halaman kiri & kanan, dicetak ukuran asli.
+- **Ulang gambar** (Repeat Images): 2×2, 3×3, atau otomatis (ukuran asli sebanyak muat, mis. KTP 10× di A4, jarak 3 mm).
+- **Hapus tepi** (Erase Frame) atas/bawah/kiri/kanan, **margin jilid** (Gutter) kiri/atas — di sisi belakang
+  bolak-balik pindah ke seberang, **geser isi** (Shift), **cermin** (Mirror), **negatif** (Nega/Posi).
+
 ## Persiapan di mesin (sekali)
 1. Di PC: buat folder `C:\ScanIn` → Copy Panel → ⚙ Pengaturan → **Bagikan folder ini di jaringan** (izin Administrator).
 2. Di mesin: Address Book → tambah tujuan **File**, protokol Windows (SMB), alamat `\NAMA-PC\ScanIn`, akun Windows PC.
@@ -46,4 +54,4 @@ Bolak-balik ada di fitur `psk:DocumentDuplex` (bukan tingkat job), dan bawaan Wi
 bisa bolak-balik. Copy Panel **selalu** menulis pilihan sisi secara tegas ke PrintTicket (lihat `PrintSchema`).
 
 ## Fase berikutnya (PRD)
-3 Booklet & tata letak · 4 Stempel & finishing · 5 Preset, log, arsip.
+4 Stempel & finishing · 5 Preset, log, arsip.

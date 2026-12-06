@@ -25,6 +25,17 @@ public sealed class Job
 
     public void Remove(JobPage page) => Pages.Remove(page);
 
+    /// <summary>Book → 2 Pages: ganti halaman dengan separuh kiri dan kanannya (urutan tetap). False bila tidak bisa.</summary>
+    public bool SplitBook(JobPage page)
+    {
+        int i = Pages.IndexOf(page);
+        if (i < 0 || page.Crop != null) return false;
+        var (left, right) = Layout.BookSplit.Halves(page.OriginalSize, page.Rotation);
+        Pages[i] = new JobPage(page.Document, page.PageIndex, page.Rotation, left, "kiri");
+        Pages.Insert(i + 1, new JobPage(page.Document, page.PageIndex, page.Rotation, right, "kanan"));
+        return true;
+    }
+
     public void RemoveDocument(SourceDocument doc)
     {
         foreach (var p in Pages.Where(p => p.Document == doc).ToList()) Pages.Remove(p);
