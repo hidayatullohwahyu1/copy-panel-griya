@@ -1,0 +1,239 @@
+<Window x:Class="CopyPanel.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:CopyPanel.App.ViewModels"
+        mc:Ignorable="d" d:DataContext="{d:DesignInstance vm:MainViewModel}"
+        Title="Copy Panel — Canon iR-ADV 4235 · Griya Copy" Icon="/Assets/CopyPanel.ico"
+        Width="1366" Height="860" MinWidth="1100" MinHeight="680"
+        WindowState="Maximized" Background="#F3F4F6" AllowDrop="True">
+    <Window.InputBindings>
+        <KeyBinding Key="P" Modifiers="Control" Command="{Binding PrintCommand}"/>
+        <KeyBinding Key="P" Modifiers="Control+Shift" Command="{Binding PrintAndCheckCommand}"/>
+        <KeyBinding Key="O" Modifiers="Control" Command="{Binding OpenFilesCommand}"/>
+        <KeyBinding Key="PageUp" Command="{Binding PrevPageCommand}"/>
+        <KeyBinding Key="PageDown" Command="{Binding NextPageCommand}"/>
+        <KeyBinding Key="F5" Command="{Binding RefreshPrintersCommand}"/>
+    </Window.InputBindings>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ═══ Header ═══ -->
+        <DockPanel Background="#1E293B" LastChildFill="False">
+            <TextBlock DockPanel.Dock="Left" Text="Copy Panel" Foreground="White" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" Margin="16,8,6,8"/>
+            <TextBlock DockPanel.Dock="Left" Text="iR-ADV 4235" Foreground="#94A3B8" FontSize="16" VerticalAlignment="Center" Margin="0,0,20,0"/>
+            <Border DockPanel.Dock="Left" CornerRadius="14" Padding="10,4" VerticalAlignment="Center" Background="#334155">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="10" Height="10" Margin="0,0,8,0">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="#EF4444"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HotFolderOk}" Value="True"><Setter Property="Fill" Value="#22C55E"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Text="{Binding HotFolderText}" Foreground="White" FontSize="13" MaxWidth="460" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </Border>
+            <Button DockPanel.Dock="Left" Style="{StaticResource Header}" Content="📂 Buka folder scan" Command="{Binding OpenHotFolderCommand}" Margin="8,6"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Header}" Content="⚙ Pengaturan" Command="{Binding OpenSettingsCommand}" Margin="4,6,12,6"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Header}" Content="🌐 Remote UI" Command="{Binding OpenRemoteUiCommand}" Margin="4,6" ToolTip="Buka halaman Remote UI mesin di browser"/>
+        </DockPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="370"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ═══ Kiri: scan masuk ═══ -->
+            <Border Style="{StaticResource Card}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource H}" Margin="2,0,2,4" Text="Scan masuk"/>
+                    <CheckBox DockPanel.Dock="Top" Content="Otomatis masuk Job" IsChecked="{Binding AutoAddToJob}" Margin="2,0,0,6" FontSize="14"/>
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <Button Style="{StaticResource Accent}" Content="＋ Tambah ke Job" Command="{Binding AddIncomingToJobCommand}"/>
+                        <Button Style="{StaticResource Big}" Content="📄 Buka file…  (Ctrl+O)" Command="{Binding OpenFilesCommand}"/>
+                        <Button Content="Hapus dari daftar" Command="{Binding RemoveIncomingCommand}"/>
+                        <TextBlock Text="Bisa juga: seret file PDF/JPG ke jendela ini." Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="4,4,4,0"/>
+                    </StackPanel>
+                    <Grid>
+                        <ListBox ItemsSource="{Binding Incoming}" SelectedItem="{Binding SelectedIncoming}" BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="2,4">
+                                        <Grid.InputBindings>
+                                            <MouseBinding Gesture="LeftDoubleClick" Command="{Binding DataContext.AddIncomingToJobCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"/>
+                                        </Grid.InputBindings>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="1" Background="White" Height="80" Width="58" HorizontalAlignment="Left">
+                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="6,2,0,0">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Info}" Foreground="{StaticResource Muted}" FontSize="12"/>
+                                            <Border Background="#D1FAE5" CornerRadius="6" Padding="6,1" Margin="0,4,0,0" HorizontalAlignment="Left"
+                                                    Visibility="{Binding InJob, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="✔ di Job" Foreground="#065F46" FontSize="12"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="Belum ada scan.&#10;&#10;Di mesin: Scan and Send →&#10;folder PC ini → Start.&#10;Hasil muncul otomatis di sini."
+                                   Foreground="{StaticResource Muted}" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" IsHitTestVisible="False"
+                                   Visibility="{Binding Incoming.Count, Converter={StaticResource NullToVis}}"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <!-- ═══ Tengah: pratinjau + Job Build ═══ -->
+            <Grid Grid.Column="1" Margin="0,6">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="206"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Border Background="#CBD5E1" CornerRadius="10" Margin="0,0,0,4">
+                    <Grid>
+                        <Image Source="{Binding Preview}" Stretch="Uniform" Margin="18">
+                            <Image.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.35"/></Image.Effect>
+                        </Image>
+                        <TextBlock Text="Pratinjau hasil cetak muncul di sini" FontSize="18" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Visibility="{Binding Preview, Converter={StaticResource NullToVis}}"/>
+                    </Grid>
+                </Border>
+                <DockPanel Grid.Row="1">
+                    <Button DockPanel.Dock="Left" Content="◀" Width="56" Command="{Binding PrevPageCommand}" ToolTip="Halaman sebelumnya (PageUp)"/>
+                    <Button DockPanel.Dock="Right" Content="▶" Width="56" Command="{Binding NextPageCommand}" ToolTip="Halaman berikutnya (PageDown)"/>
+                    <TextBlock Text="{Binding PreviewInfo}" VerticalAlignment="Center" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="#374151"/>
+                </DockPanel>
+                <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,4" Padding="4">
+                    <Grid>
+                        <ListBox x:Name="JobList" ItemsSource="{Binding JobPages}" SelectedItem="{Binding SelectedPage}" BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                 AllowDrop="True" PreviewMouseLeftButtonDown="JobList_PreviewMouseLeftButtonDown" PreviewMouseMove="JobList_PreviewMouseMove"
+                                 Drop="JobList_Drop" DragOver="JobList_DragOver" KeyDown="JobList_KeyDown">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="4" Width="104">
+                                        <Grid Height="128">
+                                            <Border Background="White" BorderBrush="{StaticResource Line}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Image Source="{Binding Thumbnail}" MaxHeight="124" MaxWidth="100" Stretch="Uniform">
+                                                    <Image.LayoutTransform><RotateTransform Angle="{Binding Rotation}"/></Image.LayoutTransform>
+                                                </Image>
+                                            </Border>
+                                            <Border Background="#1D4ED8" CornerRadius="10" MinWidth="22" Height="22" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="5,0">
+                                                <TextBlock Text="{Binding Number}" Foreground="White" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Text="{Binding SideText}" FontSize="11" Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="{Binding SizeText}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="Job kosong. Scan atau buka file — halaman muncul di sini dan bisa diseret untuk mengubah urutan."
+                                   Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Visibility="{Binding JobPages.Count, Converter={StaticResource NullToVis}}"/>
+                    </Grid>
+                </Border>
+                <WrapPanel Grid.Row="3" HorizontalAlignment="Center">
+                    <Button Content="◀ Geser" Command="{Binding MovePageLeftCommand}"/>
+                    <Button Content="Geser ▶" Command="{Binding MovePageRightCommand}"/>
+                    <Button Content="⟳ Putar 90°" Command="{Binding RotatePageCommand}"/>
+                    <Button Content="⟳ Putar semua" Command="{Binding RotateAllCommand}"/>
+                    <Button Content="🗑 Hapus halaman" Command="{Binding RemovePageCommand}"/>
+                    <Button Content="Kosongkan Job" Command="{Binding ClearJobCommand}"/>
+                </WrapPanel>
+            </Grid>
+
+            <!-- ═══ Kanan: pengaturan cetak ═══ -->
+            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="0">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Margin="10">
+                        <Border Background="#F1F5F9" CornerRadius="8" Padding="10" Margin="3,0,3,6">
+                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="14" FontWeight="SemiBold"/>
+                        </Border>
+                        <Button Style="{StaticResource Big}" Content="CETAK 1 DULU  (cek hasil)" Command="{Binding PrintAndCheckCommand}" ToolTip="Print &amp; Check: 1 rangkap dulu, sisanya setelah dicek (Ctrl+Shift+P)"/>
+                        <Button Style="{StaticResource Primary}" Content="🖨  CETAK" Command="{Binding PrintCommand}" ToolTip="Ctrl+P"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H}" Text="Printer"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="↻" Width="44" Command="{Binding RefreshPrintersCommand}" ToolTip="Muat ulang daftar printer (F5)"/>
+                                <ComboBox ItemsSource="{Binding Printers}" SelectedItem="{Binding SelectedPrinter}" MinHeight="40" FontSize="14" VerticalContentAlignment="Center" Margin="3"/>
+                            </DockPanel>
+                            <TextBlock Text="{Binding PrinterWarning}" Foreground="#B45309" TextWrapping="Wrap" FontSize="12" Margin="4,0"/>
+
+                            <TextBlock Style="{StaticResource H}" Text="Kertas"/>
+                            <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}"/>
+
+                            <TextBlock Style="{StaticResource H}" Text="Sisi (2-Sided)"/>
+                            <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding DuplexChoices}" SelectedItem="{Binding SelectedDuplex}"/>
+
+                            <TextBlock Style="{StaticResource H}" Text="Skala"/>
+                            <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding ScaleChoices}" SelectedItem="{Binding SelectedScale}"/>
+
+                            <TextBlock Style="{StaticResource H}" Text="Warna"/>
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Content="Hitam putih" IsChecked="{Binding IsMonochrome}" GroupName="color" FontSize="15" Margin="4,4,18,4" VerticalContentAlignment="Center"/>
+                                <RadioButton Content="Warna" IsChecked="{Binding IsMonochrome, Converter={StaticResource Not}}" GroupName="color" FontSize="15" Margin="4" VerticalContentAlignment="Center"/>
+                            </StackPanel>
+                            <CheckBox Content="Putar otomatis halaman mendatar" IsChecked="{Binding AutoRotate}" Margin="4,8,4,2" FontSize="14"/>
+                            <CheckBox Content="Susun per set (collate)" IsChecked="{Binding Collate}" Margin="4,2" FontSize="14"/>
+
+                            <TextBlock Style="{StaticResource H}" Text="Rangkap"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition/><ColumnDefinition Width="64"/></Grid.ColumnDefinitions>
+                                <Button Style="{StaticResource Big}" Content="−" FontSize="26" Command="{Binding DecCopiesCommand}"/>
+                                <TextBox Grid.Column="1" Text="{Binding Copies, UpdateSourceTrigger=PropertyChanged}" FontSize="30" FontWeight="Bold"
+                                         TextAlignment="Center" VerticalContentAlignment="Center" Margin="3" MaxLength="3"/>
+                                <Button Grid.Column="2" Style="{StaticResource Big}" Content="+" FontSize="26" Command="{Binding IncCopiesCommand}"/>
+                            </Grid>
+                            <UniformGrid Columns="5">
+                                <Button Content="1" Command="{Binding SetCopiesCommand}" CommandParameter="1"/>
+                                <Button Content="2" Command="{Binding SetCopiesCommand}" CommandParameter="2"/>
+                                <Button Content="5" Command="{Binding SetCopiesCommand}" CommandParameter="5"/>
+                                <Button Content="10" Command="{Binding SetCopiesCommand}" CommandParameter="10"/>
+                                <Button Content="20" Command="{Binding SetCopiesCommand}" CommandParameter="20"/>
+                            </UniformGrid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- ═══ Status ═══ -->
+        <Border Grid.Row="2" Background="White" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="12,6">
+            <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis"/>
+        </Border>
+
+        <!-- ═══ Sedang bekerja ═══ -->
+        <Grid Grid.RowSpan="3" Background="#99000000" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+            <Border Background="White" CornerRadius="12" Padding="30,24" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="420">
+                <StackPanel>
+                    <TextBlock Text="🖨  Mengirim ke printer…" FontSize="22" FontWeight="Bold" Margin="0,0,0,10"/>
+                    <ProgressBar IsIndeterminate="True" Height="10" Margin="0,0,0,10"/>
+                    <TextBlock Text="{Binding BusyText}" FontSize="15" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

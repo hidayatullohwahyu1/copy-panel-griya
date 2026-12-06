@@ -1,0 +1,45 @@
+<Window x:Class="CopyPanel.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pengaturan — Copy Panel" Width="640" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" Background="#F3F4F6">
+    <StackPanel Margin="16">
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource H}" Margin="2,0,2,4" Text="Folder hasil scan (hot folder)"/>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Pilih…" Click="BrowseHot_Click"/>
+                    <TextBox x:Name="HotFolder" VerticalContentAlignment="Center" Margin="3" MinHeight="36"/>
+                </DockPanel>
+                <CheckBox x:Name="AutoAdd" Content="Scan masuk otomatis ditambahkan ke Job" Margin="4,6"/>
+                <CheckBox x:Name="DeleteAfter" Content="Hapus file scan asli setelah berhasil dikirim ke printer" Margin="4,2"/>
+                <TextBlock TextWrapping="Wrap" Foreground="#6B7280" FontSize="12" Margin="4,6">
+                    Di mesin: daftarkan folder ini di Address Book sebagai tujuan <Bold>File (Windows/SMB)</Bold>, mis. \\NAMA-PC\ScanIn,
+                    memakai nama pengguna &amp; sandi Windows PC ini. Format file PDF (atau JPEG/TIFF), 300 dpi.
+                </TextBlock>
+                <Button HorizontalAlignment="Left" Content="🔗 Bagikan folder ini di jaringan (perlu izin Administrator)" Click="Share_Click"/>
+            </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Card}">
+            <StackPanel>
+                <TextBlock Style="{StaticResource H}" Margin="2,0,2,4" Text="Mesin &amp; printer"/>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="170"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                    <TextBlock Text="Printer bawaan" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="Printer" Grid.Column="1" Margin="3" MinHeight="36" VerticalContentAlignment="Center"/>
+                    <TextBlock Grid.Row="1" Text="IP mesin (Remote UI)" VerticalAlignment="Center"/>
+                    <TextBox x:Name="Ip" Grid.Row="1" Grid.Column="1" Margin="3" MinHeight="36" VerticalContentAlignment="Center"/>
+                    <TextBlock Grid.Row="2" Text="Kertas bawaan" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="Paper" Grid.Row="2" Grid.Column="1" Margin="3" MinHeight="36" VerticalContentAlignment="Center"/>
+                    <TextBlock Grid.Row="3" Text="Resolusi cetak (dpi)" VerticalAlignment="Center"/>
+                    <ComboBox x:Name="Dpi" Grid.Row="3" Grid.Column="1" Margin="3" MinHeight="36" VerticalContentAlignment="Center"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,6,0">
+            <Button Content="Batal" Width="120" IsCancel="True"/>
+            <Button Content="Simpan" Width="140" Style="{StaticResource Accent}" MinHeight="44" FontSize="15" IsDefault="True" Click="Save_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>
