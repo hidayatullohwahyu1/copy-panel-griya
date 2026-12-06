@@ -13,6 +13,7 @@ using CopyPanel.Core.Input;
 using CopyPanel.Core.Layout;
 using CopyPanel.Core.Models;
 using CopyPanel.Core.Printing;
+using CopyPanel.Core.Rendering;
 
 namespace CopyPanel.App.ViewModels;
 
@@ -47,6 +48,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         new Choice<ScaleMode>(ScaleMode.Fit, "Pas kertas"),
     };
 
+    public IReadOnlyList<PaperSource> PaperSources { get; } = PaperSource.All;
+    public IReadOnlyList<Choice<LayoutMode>> LayoutChoices { get; } = new[]
+    {
+        new Choice<LayoutMode>(LayoutMode.Normal, "1 halaman"),
+        new Choice<LayoutMode>(LayoutMode.TwoUp, "2 on 1"),
+        new Choice<LayoutMode>(LayoutMode.FourUp, "4 on 1"),
+        new Choice<LayoutMode>(LayoutMode.EightUp, "8 on 1"),
+        new Choice<LayoutMode>(LayoutMode.IdCard, "🪪 Kartu ID / KTP"),
+    };
+    public IReadOnlyList<Choice<OriginalType>> TypeChoices { get; } = new[]
+    {
+        new Choice<OriginalType>(OriginalType.TextPhoto, "Teks + Foto"),
+        new Choice<OriginalType>(OriginalType.Text, "Teks"),
+        new Choice<OriginalType>(OriginalType.Photo, "Foto"),
+    };
+
     [ObservableProperty] private IncomingItem? _selectedIncoming;
     [ObservableProperty] private PageItem? _selectedPage;
     [ObservableProperty] private ImageSource? _preview;
@@ -67,6 +84,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _hotFolderOk;
     [ObservableProperty] private bool _autoAddToJob;
     [ObservableProperty] private string _printerWarning = "";
+    [ObservableProperty] private PaperSource _selectedSource = PaperSource.Auto;
+    [ObservableProperty] private Choice<LayoutMode> _selectedLayout;
+    [ObservableProperty] private Choice<OriginalType> _selectedType;
+    [ObservableProperty] private int _density;
+    [ObservableProperty] private int _sharpness;
+    [ObservableProperty] private string _layoutHint = "";
+
+    /// <summary>Susunan sisi kertas terakhir (untuk nomor lembar & ringkasan).</summary>
+    IReadOnlyList<SheetSide> _sides = Array.Empty<SheetSide>();
+    readonly SemaphoreSlim _cardGate = new(1, 1);
 
     public MainViewModel(SettingsStore store, DocumentImporter importer, HotFolderWatcher watcher, PrintService printer, IDialogService dialogs)
     {
@@ -75,6 +102,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Settings = store.Load();
         _selectedDuplex = DuplexChoices[0];
         _selectedScale = ScaleChoices[0];
+        _selectedLayout = LayoutChoices[0];
+        _selectedType = TypeChoices[0];
+        _selectedSource = PaperSource.FromKey(Settings.DefaultSource);
         _autoAddToJob = Settings.AutoAddToJob;
         _selectedPaper = PaperSize.FromKey(Settings.DefaultPaper);
 
@@ -186,10 +216,48 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             JobPages.Add(item);
         }
         foreach (var inc in Incoming) inc.InJob = _job.Pages.Any(p => p.Document == inc.Document);
-        RenumberPages();
         SelectedPage = selected != null && JobPages.Contains(selected) ? selected : JobPages.FirstOrDefault();
-        UpdateSummary();
+        RefreshLayout();
     }
+
+    List<JobPage> CurrentPages() => JobPages.Select(p => p.Page).ToList();
+
+    /// <summary>Susun ulang sisi kertas (cepat, tanpa render), lalu perbarui nomor lembar, ringkasan, dan pratinjau.</summary>
+    void RefreshLayout()
+    {
+        try { _sides = SheetComposer.Compose(CurrentPages(), CurrentOptions()); }
+        catch (Exception ex) { Log.Error("Susun lembar", ex); _sides = Array.Empty<SheetSide>(); Status = "Gagal menyusun lembar: " + ex.Message; }
+        RenumberPages();
+        UpdateSummary();
+        RefreshPreview();
+        if (SelectedLayout.Value == LayoutMode.IdCard && JobPages.Any(p => !p.Page.CardChecked)) _ = DetectCardsAsync();
+    }
+
+    /// <summary>Copy ID Card: cari letak kartu di tiap halaman yang belum diperiksa (di latar belakang).</summary>
+    async Task DetectCardsAsync()
+    {
+        await _cardGate.WaitAsync();
+        try
+        {
+            var todo = JobPages.Select(p => p.Page).Where(p => !p.CardChecked).ToList();
+            if (todo.Count == 0) return;
+            Status = $"Mencari kartu di {todo.Count} halaman…";
+            var found = await Task.Run(() => todo.Select(p =>
+            {
+                try { return (Page: p, Card: CardDetector.DetectOnPage(p.Document.Source, p.PageIndex)); }
+                catch (Exception ex) { Log.Warn("Deteksi kartu: " + ex.Message); return (Page: p, Card: (PageRegion?)null); }
+            }).ToList());
+            foreach (var (page, card) in found) { page.Card = card; page.CardChecked = true; }
+            int missing = found.Count(f => f.Card == null && !IsCardSizedPage(f.Page));
+            Status = missing == 0
+                ? $"Kartu ditemukan di {found.Count} halaman — dicetak ukuran asli."
+                : $"⚠ Kartu tidak terdeteksi di {missing} halaman. Pastikan kaca bersih dan tutup mesin tertutup saat scan.";
+        }
+        finally { _cardGate.Release(); }
+        RefreshLayout();
+    }
+
+    static bool IsCardSizedPage(JobPage p) => Math.Max(p.OriginalSize.Width, p.OriginalSize.Height) <= CardDetector.MaxSideMm;
 
     void RenumberPages()
     {
@@ -197,7 +265,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         for (int i = 0; i < JobPages.Count; i++)
         {
             JobPages[i].Number = i + 1;
-            var (sheet, back) = PageLayout.SheetOf(i, duplex);
+            int side = SheetComposer.SideOfPage(_sides, i);
+            if (side < 0) { JobPages[i].SideText = ""; continue; }
+            var (sheet, back) = PageLayout.SheetOf(side, duplex);
             JobPages[i].SideText = duplex == DuplexMode.OneSided ? $"lembar {sheet}" : $"lembar {sheet} {(back ? "belakang" : "depan")}";
         }
     }
@@ -261,8 +331,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     void Step(int d)
     {
         if (JobPages.Count == 0) return;
-        int i = SelectedPage == null ? 0 : JobPages.IndexOf(SelectedPage) + d;
-        SelectedPage = JobPages[Math.Clamp(i, 0, JobPages.Count - 1)];
+        int current = SelectedPage == null ? 0 : JobPages.IndexOf(SelectedPage);
+        int side = SheetComposer.SideOfPage(_sides, current);
+        if (SelectedLayout.Value != LayoutMode.Normal && side >= 0)
+        {
+            // N on 1 / ID card: maju per sisi kertas, bukan per halaman.
+            var target = _sides[Math.Clamp(side + d, 0, _sides.Count - 1)];
+            SelectedPage = JobPages[Math.Clamp(target.FirstPage, 0, JobPages.Count - 1)];
+            return;
+        }
+        SelectedPage = JobPages[Math.Clamp(current + d, 0, JobPages.Count - 1)];
     }
 
     // ─────────────── thumbnail & pratinjau ───────────────
@@ -314,6 +392,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         PrinterName = SelectedPrinter ?? "",
         Paper = SelectedPaper,
+        Source = SelectedSource,
+        Layout = SelectedLayout.Value,
+        Adjust = new ImageAdjustments(Density, Sharpness, SelectedType.Value),
         Copies = copies ?? Copies,
         Duplex = SelectedDuplex.Value,
         Scale = SelectedScale.Value,
@@ -331,18 +412,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var p = SelectedPage;
         if (p == null) { Preview = null; PreviewInfo = JobPages.Count == 0 ? "" : PreviewInfo; return; }
         var o = CurrentOptions();
+        var pages = CurrentPages();
         int index = JobPages.IndexOf(p);
         try
         {
             await Task.Delay(60, ct); // gabungkan klik beruntun
-            var drawing = await Task.Run(() => SheetRenderer.RenderPage(p.Page, o, 110, whitePaper: true), ct);
+            var sides = SheetComposer.Compose(pages, o);
+            int s = SheetComposer.SideOfPage(sides, index);
+            if (s < 0) return;
+            var sideItems = sides[s];
+            var drawing = await Task.Run(() => SheetRenderer.RenderSide(pages, sideItems, o, 110, whitePaper: true), ct);
             if (ct.IsCancellationRequested) return;
             var img = new DrawingImage(drawing); img.Freeze();
             Preview = img;
-            var pl = PageLayout.Compute(p.Page.OriginalSize, p.Page.Rotation, o.Paper, o.Scale, o.AutoRotate);
-            var (sheet, back) = PageLayout.SheetOf(index, o.Duplex);
-            string side = o.Duplex == DuplexMode.OneSided ? "" : back ? " · sisi belakang" : " · sisi depan";
-            PreviewInfo = $"Halaman {index + 1} / {JobPages.Count} · lembar {sheet}{side} · asli {StandardSizes.Describe(p.Page.OriginalSize)} ({p.Page.OriginalSize}) · skala {pl.Scale * 100:0}%{(pl.Rotation != 0 ? $" · putar {pl.Rotation}°" : "")}";
+            PreviewInfo = DescribeSide(pages, sides, s, index, o);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -352,10 +435,58 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    static string DescribeSide(IReadOnlyList<JobPage> pages, IReadOnlyList<SheetSide> sides, int s, int index, PrintOptions o)
+    {
+        var (sheet, back) = PageLayout.SheetOf(s, o.Duplex);
+        string sideText = o.Duplex == DuplexMode.OneSided ? "" : back ? " · sisi belakang" : " · sisi depan";
+        var items = sides[s].Items;
+        if (o.Layout == LayoutMode.Normal)
+        {
+            var page = pages[index];
+            var pl = items[0].Placement;
+            return $"Halaman {index + 1} / {pages.Count} · lembar {sheet}{sideText} · asli {StandardSizes.Describe(page.OriginalSize)} ({page.OriginalSize}) · skala {pl.Scale * 100:0}%{(pl.Rotation != 0 ? $" · putar {pl.Rotation}°" : "")}";
+        }
+        int first = items.Min(i => i.PageIndex) + 1, last = items.Max(i => i.PageIndex) + 1;
+        string range = first == last ? $"halaman {first}" : $"halaman {first}–{last}";
+        string head = $"Sisi {s + 1} / {sides.Count} · lembar {sheet}{sideText} · {range}";
+        if (o.Layout != LayoutMode.IdCard) return $"{head} · skala {items[0].Placement.Scale * 100:0}%";
+        var notes = items.Select(i =>
+        {
+            var pg = pages[i.PageIndex];
+            string what = i == items[0] ? "depan" : "belakang";
+            if (pg.Card != null || IsCardSizedPage(pg)) return $"{what} {i.Placement.Width:0.0} × {i.Placement.Height:0.0} mm";
+            return pg.CardChecked ? $"⚠ {what}: kartu tidak terdeteksi (halaman penuh diperkecil)" : $"{what}: mencari kartu…";
+        });
+        return $"{head} · {string.Join(" · ", notes)}";
+    }
+
     // ─────────────── pengaturan cetak ───────────────
 
-    partial void OnSelectedPaperChanged(PaperSize value) { UpdateSummary(); RefreshPreview(); }
-    partial void OnSelectedDuplexChanged(Choice<DuplexMode> value) { RenumberPages(); UpdateSummary(); RefreshPreview(); }
+    partial void OnSelectedPaperChanged(PaperSize value) { RefreshLayout(); _ = CheckPrinterCapabilitiesAsync(SelectedPrinter); }
+    partial void OnSelectedDuplexChanged(Choice<DuplexMode> value) => RefreshLayout();
+    partial void OnSelectedLayoutChanged(Choice<LayoutMode> value)
+    {
+        LayoutHint = value.Value switch
+        {
+            LayoutMode.IdCard => "Scan 2×: depan lalu belakang (kartu boleh di mana saja di kaca). Kartu dicari otomatis, diluruskan, dan dicetak ukuran asli: depan di atas, belakang di bawah.",
+            LayoutMode.TwoUp or LayoutMode.FourUp or LayoutMode.EightUp => $"{value.Value.PagesPerSide()} halaman diperkecil ke 1 sisi kertas, urut kiri→kanan, atas→bawah.",
+            _ => "",
+        };
+        RefreshLayout();
+    }
+    partial void OnSelectedSourceChanged(PaperSource value)
+    {
+        Settings.DefaultSource = value.Key;
+        SaveSettingsQuiet();
+        UpdateSummary();
+        _ = CheckPrinterCapabilitiesAsync(SelectedPrinter);
+    }
+    partial void OnSelectedTypeChanged(Choice<OriginalType> value) => RefreshPreview();
+    partial void OnDensityChanged(int value) => RefreshPreview();
+    partial void OnSharpnessChanged(int value) => RefreshPreview();
+
+    [RelayCommand]
+    void ResetAdjust() { Density = 0; Sharpness = 0; SelectedType = TypeChoices[0]; }
     partial void OnSelectedScaleChanged(Choice<ScaleMode> value) => RefreshPreview();
     partial void OnIsMonochromeChanged(bool value) => RefreshPreview();
     partial void OnAutoRotateChanged(bool value) => RefreshPreview();
@@ -368,7 +499,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnAutoAddToJobChanged(bool value) { Settings.AutoAddToJob = value; SaveSettingsQuiet(); }
     partial void OnSelectedPrinterChanged(string? value) { _ = CheckPrinterCapabilitiesAsync(value); }
 
-    void UpdateSummary() => Summary = PrintPlan.Summary(JobPages.Count, CurrentOptions());
+    void UpdateSummary() => Summary = PrintPlan.Summary(JobPages.Count, _sides.Count, CurrentOptions());
 
     [RelayCommand] void IncCopies() => Copies++;
     [RelayCommand] void DecCopies() { if (Copies > 1) Copies--; }
@@ -393,6 +524,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var notes = new List<string>();
             if (!caps.Duplex) notes.Add("driver tidak mendukung bolak-balik");
             if (caps.MissingPapers.Contains(SelectedPaper.Key)) notes.Add($"ukuran {SelectedPaper.Key} tidak ada di driver");
+            if (caps.MissingSources.Contains(SelectedSource)) notes.Add($"{SelectedSource.Name} tidak ada di driver");
             PrinterWarning = notes.Count == 0 ? "" : "⚠ " + string.Join(", ", notes);
         }
         catch (Exception ex) { PrinterWarning = "⚠ " + ex.Message; }
@@ -412,6 +544,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         try
         {
+            if (options.Layout == LayoutMode.IdCard)
+            {
+                BusyText = "Mencari kartu…";
+                await DetectCardsAsync();
+                var lost = pages.Select((p, i) => (p, i)).Where(x => x.p.Card == null && !IsCardSizedPage(x.p)).Select(x => x.i + 1).ToList();
+                if (lost.Count > 0 && !_dialogs.Confirm($"Kartu tidak terdeteksi di halaman {string.Join(", ", lost)}.\nHalaman itu akan dicetak penuh (diperkecil), bukan ukuran kartu.\n\nTetap cetak?", "Copy ID Card"))
+                { Status = "Cetak dibatalkan. Scan ulang kartu dengan tutup mesin tertutup."; return; }
+            }
             BusyText = "Memeriksa printer…";
             var issues = await _printer.CheckStatusAsync(options.PrinterName);
             var blocking = issues.Where(i => !i.StartsWith("Toner")).ToList();
@@ -425,11 +565,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 var run = runs[r];
                 if (r > 0 && !_dialogs.Confirm($"Rangkap contoh sudah dicetak.\nPeriksa hasilnya di mesin.\n\nLanjut cetak {run.Description}?", "Print & Check"))
                 { Status = "Sisa rangkap tidak dicetak (dibatalkan setelah cek)."; return; }
-                var progress = new Progress<(int, int)>(t => BusyText = $"Mengirim {run.Description}: halaman {t.Item1} / {t.Item2}…");
+                var progress = new Progress<(int, int)>(t => BusyText = $"Mengirim {run.Description}: sisi {t.Item1} / {t.Item2}…");
                 BusyText = $"Menyiapkan {run.Description}…";
                 await _printer.PrintAsync(pages, options with { Copies = run.Copies }, JobName(pages), progress);
             }
-            Status = $"✔ Terkirim ke {options.PrinterName}: {PrintPlan.Summary(pages.Count, options)}";
+            Status = $"✔ Terkirim ke {options.PrinterName}: {PrintPlan.Summary(pages.Count, SheetComposer.Compose(pages, options).Count, options)}";
             DeleteOriginalsIfWanted(pages);
         }
         catch (PrintFailedException ex) { _dialogs.Error(ex.Message, "Gagal mencetak"); Status = "Gagal: " + ex.Message; }

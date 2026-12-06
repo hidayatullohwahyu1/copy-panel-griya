@@ -17,6 +17,11 @@ public sealed class JobPage
 
     public SizeMm OriginalSize => Document.Source.GetPageSize(PageIndex);
 
+    /// <summary>Letak kartu di halaman ini (hasil deteksi untuk Copy ID Card). Null = belum/ tidak terdeteksi.</summary>
+    public PageRegion? Card { get; set; }
+    /// <summary>Deteksi kartu sudah dicoba (berhasil atau tidak), supaya tidak diulang.</summary>
+    public bool CardChecked { get; set; }
+
     public void RotateClockwise() => Rotation = NormalizeRotation(Rotation + 90);
 
     public static int NormalizeRotation(int deg) => ((deg % 360) + 360) % 360 / 90 * 90;

@@ -9,6 +9,8 @@ public sealed class AppSettings
     public string PrinterName { get; set; } = "Canon iR-ADV 4235";
     public string MachineIp { get; set; } = "";
     public string DefaultPaper { get; set; } = "A4";
+    /// <summary>Sumber kertas terakhir yang dipilih (AUTO, D1–D4, MP).</summary>
+    public string DefaultSource { get; set; } = "AUTO";
     public int RenderDpi { get; set; } = 300;
     /// <summary>Hapus file scan asli di hot folder setelah job berhasil dikirim ke printer.</summary>
     public bool DeleteAfterPrint { get; set; }

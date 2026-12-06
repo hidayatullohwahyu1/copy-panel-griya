@@ -32,7 +32,7 @@ public class PrintPlanTests
     [Fact]
     public void Ringkasan_menghitung_total_lembar()
     {
-        var s = PrintPlan.Summary(5, new PrintOptions { Copies = 3, Duplex = DuplexMode.LongEdge });
+        var s = PrintPlan.Summary(5, 5, new PrintOptions { Copies = 3, Duplex = DuplexMode.LongEdge });
         Assert.Contains("3 lembar × 3 rangkap = 9 lembar", s);
     }
 }

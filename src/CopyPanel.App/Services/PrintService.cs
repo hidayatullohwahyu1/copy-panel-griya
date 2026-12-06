@@ -5,6 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Xps;
 using CopyPanel.Core.Infrastructure;
+using CopyPanel.Core.Layout;
 using CopyPanel.Core.Models;
 using CopyPanel.Core.Printing;
 
@@ -12,7 +13,7 @@ namespace CopyPanel.App.Services;
 
 public sealed class PrintFailedException(string message, Exception? inner = null) : Exception(message, inner);
 
-public sealed record PrinterCapabilities(bool Duplex, bool Color, IReadOnlyList<string> MissingPapers);
+public sealed record PrinterCapabilities(bool Duplex, bool Color, IReadOnlyList<string> MissingPapers, IReadOnlyList<PaperSource> MissingSources);
 
 /// <summary>
 /// Cetak lewat driver Windows (Canon Generic Plus UFR II). Pengaturan perangkat keras (rangkap, bolak-balik,
@@ -85,7 +86,7 @@ public sealed class PrintService
         bool duplex = DuplexSupport(q).Options.Contains("TwoSidedLongEdge");
         bool color = caps.OutputColorCapability.Contains(OutputColor.Color);
         var missing = PaperSize.All.Where(p => FindMedia(caps, p) == null).Select(p => p.Key).ToList();
-        return new PrinterCapabilities(duplex, color, missing);
+        return new PrinterCapabilities(duplex, color, missing, MissingSources(q));
     });
 
     static PageMediaSize? FindMedia(PrintCapabilities caps, PaperSize paper)
@@ -128,16 +129,36 @@ public sealed class PrintService
             if (xml != null) { t = FromXml(xml); break; }
         }
 
+        // Sumber kertas (laci 1–4, baki manual, otomatis): nama pilihan milik driver, mis. ns0000:Cassette2.
+        // Selalu ditulis tegas (juga Otomatis) supaya tidak mewarisi laci dari pengaturan Windows.
+        var binXml = PrintSchema.CopyOptionFromCapabilities(ReadXml(t.GetXmlStream()), capsXml, InputBin, o.Source.DriverOption);
+        if (binXml != null) t = FromXml(binXml);
+        else if (o.Source != PaperSource.Auto)
+            throw new PrintFailedException($"Driver printer tidak mengenal {o.Source.Name}. Pilih sumber kertas lain atau Otomatis.");
+
         var merged = q.MergeAndValidatePrintTicket(q.UserPrintTicket ?? q.DefaultPrintTicket, t);
         var vt = merged.ValidatedPrintTicket;
         if (duplex.Feature != null && ReadOption(vt, duplex.Feature) != option)
             throw new PrintFailedException($"Driver menolak pengaturan sisi ({option}). Coba pilih 1 sisi.");
+        var bin = PrintSchema.GetOptionLocalName(ReadXml(vt.GetXmlStream()), InputBin);
+        if (o.Source != PaperSource.Auto && !string.Equals(bin, o.Source.DriverOption, StringComparison.OrdinalIgnoreCase))
+            throw new PrintFailedException($"Driver menolak sumber kertas {o.Source.Name}. Pilih sumber kertas lain atau Otomatis.");
         var m = vt.PageMediaSize;
         double tol = 2.5 * SheetRenderer.DipPerMm;
         if (m?.Width is double mw && m.Height is double mh &&
             (Math.Abs(mw - o.Paper.WidthMm * SheetRenderer.DipPerMm) > tol || Math.Abs(mh - o.Paper.HeightMm * SheetRenderer.DipPerMm) > tol))
             throw new PrintFailedException($"Driver tidak menerima ukuran kertas {o.Paper.Name}. Pilih ukuran lain.");
         return vt;
+    }
+
+    const string InputBin = "PageInputBin";
+
+    /// <summary>Sumber kertas yang tidak ada di driver (mis. mesin tanpa laci 3–4).</summary>
+    static IReadOnlyList<PaperSource> MissingSources(PrintQueue q)
+    {
+        var names = PrintSchema.FeatureOptionLocalNames(ReadXml(q.GetPrintCapabilitiesAsXml()), InputBin)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return PaperSource.All.Where(s => !names.Contains(s.DriverOption)).ToList();
     }
 
     static string ReadXml(Stream s) { using (s) return new StreamReader(s).ReadToEnd(); }
@@ -177,10 +198,11 @@ public sealed class PrintService
         var m = t.PageMediaSize;
         var d = DuplexSupport(q).Feature;
         var mediaName = PrintSchema.GetOptionLocalName(ReadXml(t.GetXmlStream()), "PageMediaSize");
-        return $"sisi={(d == null ? "-" : ReadOption(t, d))}, kertas={mediaName} {(m?.Width ?? 0) / SheetRenderer.DipPerMm:0.0}x{(m?.Height ?? 0) / SheetRenderer.DipPerMm:0.0} mm, warna={t.OutputColor}, rangkap={t.CopyCount}, collate={t.Collation}";
+        var bin = PrintSchema.GetOptionLocalName(ReadXml(t.GetXmlStream()), InputBin);
+        return $"sisi={(d == null ? "-" : ReadOption(t, d))}, laci={bin}, kertas={mediaName} {(m?.Width ?? 0) / SheetRenderer.DipPerMm:0.0}x{(m?.Height ?? 0) / SheetRenderer.DipPerMm:0.0} mm, warna={t.OutputColor}, rangkap={t.CopyCount}, collate={t.Collation}";
     });
 
-    /// <summary>Kirim halaman ke printer. <paramref name="progress"/> menerima (halaman ke-, total).</summary>
+    /// <summary>Kirim job ke printer. <paramref name="progress"/> menerima (sisi ke-, jumlah sisi).</summary>
     public Task PrintAsync(IReadOnlyList<JobPage> pages, PrintOptions o, string jobName, IProgress<(int, int)>? progress)
     {
         if (pages.Count == 0) throw new PrintFailedException("Tidak ada halaman untuk dicetak.");
@@ -195,7 +217,7 @@ public sealed class PrintService
                 var paginator = new JobPaginator(snapshot, o, progress);
                 var writer = PrintQueue.CreateXpsDocumentWriter(q);
                 writer.Write(paginator, ticket);
-                Log.Info($"Terkirim ke {o.PrinterName}: {snapshot.Count} hal, {o.Copies} rangkap, {o.Duplex}, {o.Paper.Key}, {o.Color}");
+                Log.Info($"Terkirim ke {o.PrinterName}: {snapshot.Count} hal, {paginator.PageCount} sisi, {o.Layout}, {o.Copies} rangkap, {o.Duplex}, {o.Paper.Key}, {o.Source.Key}, {o.Color}");
                 return true;
             }
             catch (PrintFailedException) { throw; }
@@ -239,10 +261,11 @@ public sealed class PrintService
     }
 }
 
-/// <summary>Membuat halaman cetak satu per satu saat diminta driver (hemat memori untuk job besar).</summary>
+/// <summary>Membuat sisi cetak satu per satu saat diminta driver (hemat memori untuk job besar).</summary>
 internal sealed class JobPaginator : DocumentPaginator
 {
     readonly IReadOnlyList<JobPage> _pages;
+    readonly IReadOnlyList<SheetSide> _sides;
     readonly PrintOptions _o;
     readonly IProgress<(int, int)>? _progress;
     Size _size;
@@ -250,12 +273,13 @@ internal sealed class JobPaginator : DocumentPaginator
     public JobPaginator(IReadOnlyList<JobPage> pages, PrintOptions o, IProgress<(int, int)>? progress)
     {
         _pages = pages; _o = o; _progress = progress; _size = SheetRenderer.PaperDip(o.Paper);
+        _sides = SheetComposer.Compose(pages, o);
     }
 
     public override DocumentPage GetPage(int pageNumber)
     {
-        _progress?.Report((pageNumber + 1, _pages.Count));
-        var drawing = SheetRenderer.RenderPage(_pages[pageNumber], _o, _o.RenderDpi, whitePaper: false);
+        _progress?.Report((pageNumber + 1, _sides.Count));
+        var drawing = SheetRenderer.RenderSide(_pages, _sides[pageNumber], _o, _o.RenderDpi, whitePaper: false);
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen()) dc.DrawDrawing(drawing);
         var rect = new Rect(_size);
@@ -263,7 +287,7 @@ internal sealed class JobPaginator : DocumentPaginator
     }
 
     public override bool IsPageCountValid => true;
-    public override int PageCount => _pages.Count;
+    public override int PageCount => _sides.Count;
     public override Size PageSize { get => _size; set => _size = value; }
     public override IDocumentPaginatorSource? Source => null;
 }

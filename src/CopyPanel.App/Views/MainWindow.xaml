@@ -185,11 +185,39 @@
                             <TextBlock Style="{StaticResource H}" Text="Kertas"/>
                             <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding Papers}" SelectedItem="{Binding SelectedPaper}"/>
 
+                            <TextBlock Style="{StaticResource H}" Text="Sumber kertas"/>
+                            <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding PaperSources}" SelectedItem="{Binding SelectedSource}"
+                                     ToolTip="Otomatis = mesin memilih laci yang berisi ukuran kertas di atas. Baki manual = baki samping (bypass) untuk kertas tebal/khusus."/>
+
+                            <TextBlock Style="{StaticResource H}" Text="Tata letak (N on 1 · Copy ID Card)"/>
+                            <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding LayoutChoices}" SelectedItem="{Binding SelectedLayout}"/>
+                            <TextBlock Text="{Binding LayoutHint}" TextWrapping="Wrap" FontSize="12" Foreground="#1D4ED8" Margin="4,0,4,2"
+                                       Visibility="{Binding LayoutHint, Converter={StaticResource NullToVis}, ConverterParameter=invert}"/>
+
                             <TextBlock Style="{StaticResource H}" Text="Sisi (2-Sided)"/>
                             <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding DuplexChoices}" SelectedItem="{Binding SelectedDuplex}"/>
 
-                            <TextBlock Style="{StaticResource H}" Text="Skala"/>
+                            <TextBlock Style="{StaticResource H}" Text="Skala (beda ukuran original: otomatis per halaman)"/>
                             <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding ScaleChoices}" SelectedItem="{Binding SelectedScale}"/>
+
+                            <DockPanel Margin="0,10,0,0">
+                                <Button DockPanel.Dock="Right" Content="Normal" MinHeight="30" Padding="10,2" FontSize="12" Command="{Binding ResetAdjustCommand}" ToolTip="Kembalikan olah gambar ke bawaan"/>
+                                <TextBlock Style="{StaticResource H}" Text="Jenis original" Margin="2,0,2,4" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <ListBox Style="{StaticResource Segments}" ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding SelectedType}"/>
+
+                            <TextBlock Style="{StaticResource H}" Text="Kepekatan (Density)"/>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="Terang" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0"/>
+                                <TextBlock DockPanel.Dock="Right" Text="Gelap" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0"/>
+                                <Slider Minimum="-4" Maximum="4" Value="{Binding Density}" TickFrequency="1" IsSnapToTickEnabled="True" TickPlacement="BottomRight" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource H}" Text="Ketajaman (Sharpness)"/>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="Halus" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0"/>
+                                <TextBlock DockPanel.Dock="Right" Text="Tajam" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="4,0"/>
+                                <Slider Minimum="-3" Maximum="3" Value="{Binding Sharpness}" TickFrequency="1" IsSnapToTickEnabled="True" TickPlacement="BottomRight" VerticalAlignment="Center"/>
+                            </DockPanel>
 
                             <TextBlock Style="{StaticResource H}" Text="Warna"/>
                             <StackPanel Orientation="Horizontal">

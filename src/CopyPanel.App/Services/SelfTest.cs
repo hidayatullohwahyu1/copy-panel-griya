@@ -58,6 +58,38 @@ public static class SelfTest
                     $"Ukuran halaman XPS {size.Width / 96 * 25.4:0.0} × {size.Height / 96 * 25.4:0.0} mm");
             }
 
+            // 3b) Fase 2 — Copy ID Card: 2 scan A4 (KTP miring di kaca) → 1 lembar A4, kartu 85,6 × 54 mm ±1 mm
+            SamplePdf.WriteCardScan(Path.Combine(dir, "ktp_depan.pdf"), 70, 55, 4);
+            SamplePdf.WriteCardScan(Path.Combine(dir, "ktp_belakang.pdf"), 140, 230, -6);
+            var idJob = new Job();
+            idJob.AddDocument(importer.Import(Path.Combine(dir, "ktp_depan.pdf"), false));
+            idJob.AddDocument(importer.Import(Path.Combine(dir, "ktp_belakang.pdf"), false));
+            foreach (var p in idJob.Pages) { p.Card = CardDetector.DetectOnPage(p.Document.Source, p.PageIndex); p.CardChecked = true; }
+            var idOpt = new PrintOptions { Paper = PaperSize.A4, Layout = LayoutMode.IdCard };
+            var idSides = CopyPanel.Core.Layout.SheetComposer.Compose(idJob.Pages.ToList(), idOpt);
+            Ok(idSides.Count == 1 && idSides[0].Items.Count == 2, "ID card: depan & belakang dalam 1 sisi");
+            foreach (var it in idSides[0].Items)
+            {
+                var pl = it.Placement;
+                Ok(Math.Abs(pl.Width - 85.6) <= 1 && Math.Abs(pl.Height - 53.98) <= 1,
+                    $"ID card hal {it.PageIndex + 1}: {pl.Width:0.00} × {pl.Height:0.00} mm, kemiringan {it.Source.Angle:0.0}° diluruskan");
+            }
+            Ok(IdCardPixelsOk(idJob.Pages.ToList(), idSides[0], idOpt, Path.Combine(dir, "uji_idcard.png")),
+                "ID card: sudut kartu terisi penuh & tepi luar putih (potong + luruskan benar)");
+            var idXps = Path.Combine(dir, "uji_idcard.xps");
+            await ps.WriteXpsAsync(idJob.Pages.ToList(), idOpt, idXps);
+            using (var x = new System.Windows.Xps.Packaging.XpsDocument(idXps, FileAccess.Read))
+                Ok(x.GetFixedDocumentSequence().DocumentPaginator.PageCount == 1, "XPS ID card = 1 halaman A4");
+
+            // 3c) N on 1: 5 halaman 4 on 1 = 2 sisi, dengan olah gambar
+            var nupXps = Path.Combine(dir, "uji_4on1.xps");
+            var fiveJob = new Job();
+            SamplePdf.Write(Path.Combine(dir, "lima.pdf"), (210, 297), (210, 297), (297, 210), (215.9, 330.2), (148, 210));
+            fiveJob.AddDocument(importer.Import(Path.Combine(dir, "lima.pdf"), false));
+            await ps.WriteXpsAsync(fiveJob.Pages.ToList(), new PrintOptions { Layout = LayoutMode.FourUp, Adjust = new ImageAdjustments(2, 1, OriginalType.Text) }, nupXps);
+            using (var x = new System.Windows.Xps.Packaging.XpsDocument(nupXps, FileAccess.Read))
+                Ok(x.GetFixedDocumentSequence().DocumentPaginator.PageCount == 2, "XPS 4 on 1 (5 halaman) = 2 sisi");
+
             // 4) Printer Canon: validasi PrintTicket tanpa mencetak
             var printers = ps.GetPrinterNames();
             log.AppendLine("Printer: " + string.Join(" | ", printers));
@@ -70,7 +102,17 @@ public static class SelfTest
                     var t = await ps.DescribeTicketAsync(new PrintOptions { PrinterName = canon, Paper = paper, Duplex = dup, Copies = 3 });
                     log.AppendLine($"     {paper.Key,-4} {dup,-9} → {t}");
                 }
+                foreach (var src in PaperSource.All)
+                {
+                    try
+                    {
+                        var t = await ps.DescribeTicketAsync(new PrintOptions { PrinterName = canon, Paper = PaperSize.A4, Source = src });
+                        Ok(t.Contains("laci=" + src.DriverOption), $"Sumber kertas {src.Name} diterima driver → {t}");
+                    }
+                    catch (Exception ex) { Ok(false, $"Sumber kertas {src.Name}: {ex.Message}"); }
+                }
                 var caps = await ps.GetCapabilitiesAsync(canon);
+                Ok(caps.MissingSources.Count == 0, "Driver Canon punya laci 1–4 dan baki manual (kosong = " + string.Join(",", caps.MissingSources.Select(s => s.Name)) + ")");
                 Ok(caps.Duplex, "Driver Canon mendukung bolak-balik");
                 Ok(!caps.MissingPapers.Contains("A4") && !caps.MissingPapers.Contains("FLSC"), "Driver Canon punya ukuran A4 dan FLSC (kosong = " + string.Join(",", caps.MissingPapers) + ")");
                 var st = await ps.CheckStatusAsync(canon);
@@ -83,5 +125,39 @@ public static class SelfTest
         log.AppendLine(fails == 0 ? "SEMUA LOLOS" : $"{fails} GAGAL");
         File.WriteAllText(Path.Combine(dir, "selftest.txt"), log.ToString());
         return fails == 0 ? 0 : 1;
+    }
+
+    /// <summary>Render sisi ID card (4 px/mm), cek titik 1,5 mm di dalam tiap sudut kartu = abu-abu dan 1,5 mm di luar = putih.</summary>
+    static bool IdCardPixelsOk(IReadOnlyList<JobPage> pages, CopyPanel.Core.Layout.SheetSide side, PrintOptions o, string png)
+    {
+        const double pxPerMm = 4;
+        var drawing = SheetRenderer.RenderSide(pages, side, o, 150, whitePaper: true);
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.PushTransform(new System.Windows.Media.ScaleTransform(pxPerMm / SheetRenderer.DipPerMm, pxPerMm / SheetRenderer.DipPerMm));
+            dc.DrawDrawing(drawing);
+        }
+        int w = (int)(o.Paper.WidthMm * pxPerMm), h = (int)(o.Paper.HeightMm * pxPerMm);
+        var rtb = new System.Windows.Media.Imaging.RenderTargetBitmap(w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(rtb));
+        using (var f = File.Create(png)) enc.Save(f);
+        var px = new byte[w * h * 4];
+        rtb.CopyPixels(px, w * 4, 0);
+        int Gray(double xMm, double yMm) { int i = ((int)(yMm * pxPerMm) * w + (int)(xMm * pxPerMm)) * 4; return px[i + 1]; }
+        foreach (var it in side.Items)
+        {
+            var p = it.Placement;
+            foreach (var (fx, fy) in new[] { (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0) })
+            {
+                double sx = fx == 0 ? 1 : -1, sy = fy == 0 ? 1 : -1;
+                double x = p.X + fx * p.Width, y = p.Y + fy * p.Height;
+                if (Gray(x + 1.5 * sx, y + 1.5 * sy) > 200) return false;   // di dalam kartu harus abu-abu
+                if (Gray(x - 1.5 * sx, y - 1.5 * sy) < 240) return false;   // di luar kartu harus putih
+            }
+        }
+        return true;
     }
 }

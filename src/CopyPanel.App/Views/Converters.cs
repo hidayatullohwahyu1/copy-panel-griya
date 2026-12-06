@@ -15,7 +15,7 @@ public sealed class NullToVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type t, object p, CultureInfo c)
     {
-        bool empty = value == null || value is 0;
+        bool empty = value == null || value is 0 || value is "";
         if (p as string == "invert") empty = !empty;
         return empty ? Visibility.Visible : Visibility.Collapsed;
     }

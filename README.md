@@ -17,6 +17,15 @@ Alur: `Mesin: Scan to Folder (SMB)` → `hot folder di PC` → `Copy Panel` → 
 - Cek status printer (offline, kertas habis/macet, pintu terbuka) dengan pesan Bahasa Indonesia.
 - Anti-crash: semua error ditangkap dan dicatat ke `%LOCALAPPDATA%\CopyPanel\logs`, hanya satu jendela aplikasi.
 
+## Fase 2 (selesai)
+- **Sumber kertas**: Otomatis / Laci 1 / Laci 2 / Laci 3 / Laci 4 / Baki manual (bypass), ditulis ke `psk:PageInputBin`
+  (driver Canon: `ns0000:Cassette1..4`, `psk:Manual`). Pilihan terakhir diingat.
+- **Copy ID Card**: scan depan lalu belakang (kartu boleh di mana saja / miring di kaca). Kartu dicari otomatis,
+  diluruskan, dan dicetak **ukuran asli 85,6 × 54 mm**: depan di setengah atas, belakang di setengah bawah, 1 lembar.
+- **N on 1**: 2 / 4 / 8 halaman per sisi (urutan baca kiri→kanan, atas→bawah; 2 & 8 halaman diputar seperti mesin).
+- **Olah gambar**: Jenis original (Teks + Foto / Teks / Foto), Kepekatan −4..+4, Ketajaman −3..+3; pratinjau ikut berubah.
+- **Beda ukuran original**: skala Otomatis per halaman (ukuran asli bila muat, diperkecil bila tidak).
+
 ## Persiapan di mesin (sekali)
 1. Di PC: buat folder `C:\ScanIn` → Copy Panel → ⚙ Pengaturan → **Bagikan folder ini di jaringan** (izin Administrator).
 2. Di mesin: Address Book → tambah tujuan **File**, protokol Windows (SMB), alamat `\NAMA-PC\ScanIn`, akun Windows PC.
@@ -37,4 +46,4 @@ Bolak-balik ada di fitur `psk:DocumentDuplex` (bukan tingkat job), dan bawaan Wi
 bisa bolak-balik. Copy Panel **selalu** menulis pilihan sisi secara tegas ke PrintTicket (lihat `PrintSchema`).
 
 ## Fase berikutnya (PRD)
-2 Copy ID Card, N on 1, Density/Original Type/Sharpness · 3 Booklet & tata letak · 4 Stempel & finishing · 5 Preset, log, arsip.
+3 Booklet & tata letak · 4 Stempel & finishing · 5 Preset, log, arsip.

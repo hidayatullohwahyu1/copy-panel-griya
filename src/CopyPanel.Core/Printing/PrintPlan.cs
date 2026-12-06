@@ -17,14 +17,19 @@ public static class PrintPlan
         return new[] { new PrintRun(1, "rangkap contoh"), new PrintRun(copies - 1, $"sisa {copies - 1} rangkap") };
     }
 
-    public static string Summary(int pageCount, PrintOptions o)
+    /// <summary>Ringkasan halaman, sisi, dan total lembar. <paramref name="sideCount"/> = jumlah sisi cetak setelah N on 1 / ID card.</summary>
+    public static string Summary(int pageCount, int sideCount, PrintOptions o)
     {
-        int sheets = LayoutSheets(pageCount, o);
+        if (pageCount == 0) return "Belum ada halaman";
+        int sheets = PageLayout.SheetsPerCopy(sideCount, o.Duplex);
         string side = o.Duplex == DuplexMode.OneSided ? "1 sisi" : "2 sisi";
-        return pageCount == 0
-            ? "Belum ada halaman"
-            : $"{pageCount} halaman · {side} · {sheets} lembar × {o.Copies} rangkap = {sheets * o.Copies} lembar {o.Paper.Key}";
+        string layout = o.Layout switch
+        {
+            LayoutMode.Normal => "",
+            LayoutMode.IdCard => " · ID card",
+            _ => $" · {o.Layout.PagesPerSide()} on 1",
+        };
+        string source = o.Source == PaperSource.Auto ? "" : $" · {o.Source.Name}";
+        return $"{pageCount} halaman{layout} · {side} · {sheets} lembar × {o.Copies} rangkap = {sheets * o.Copies} lembar {o.Paper.Key}{source}";
     }
-
-    public static int LayoutSheets(int pageCount, PrintOptions o) => PageLayout.SheetsPerCopy(pageCount, o.Duplex);
 }

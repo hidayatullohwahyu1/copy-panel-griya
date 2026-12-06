@@ -32,6 +32,14 @@ public static class PrintSchema
             f.Elements(Psf + "Option").Select(o => Resolve(o, (string?)o.Attribute("name"))).Where(n => n.ns == Psk).Select(n => n.local).ToList();
     }
 
+    /// <summary>Nama pilihan (tanpa prefix, namespace apa pun — mis. Cassette1 milik Canon) dari fitur psk.</summary>
+    public static IReadOnlyList<string> FeatureOptionLocalNames(string capabilitiesXml, string pskFeature)
+    {
+        var f = FindFeature(XDocument.Parse(capabilitiesXml), pskFeature);
+        return f == null ? Array.Empty<string>() :
+            f.Elements(Psf + "Option").Select(o => Resolve(o, (string?)o.Attribute("name")).local).ToList();
+    }
+
     public static string? GetOption(string ticketXml, string pskFeature)
     {
         var f = FindFeature(XDocument.Parse(ticketXml), pskFeature);

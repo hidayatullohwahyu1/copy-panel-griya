@@ -8,9 +8,9 @@ using CopyPanel.Core.Rendering;
 namespace CopyPanel.App.Services;
 
 /// <summary>
-/// Menyusun satu sisi kertas (halaman diputar & ditempatkan sesuai <see cref="PageLayout"/>).
+/// Menggambar satu sisi kertas dari hasil <see cref="SheetComposer"/> (normal, N on 1, ID card).
 /// Gambar yang sama dipakai untuk pratinjau dan cetak, jadi yang terlihat = yang tercetak.
-/// Satuan WPF: 1/96 inci (DIP).
+/// Satuan WPF: 1/96 inci (DIP); konversi dari mm hanya di sini.
 /// </summary>
 public static class SheetRenderer
 {
@@ -26,35 +26,41 @@ public static class SheetRenderer
         return bmp;
     }
 
-    public static Drawing BuildSheet(BitmapSource page, SizeMm originalSize, Placement pl, PaperSize paper, bool whitePaper)
+    /// <summary>Render lengkap satu sisi kertas. <paramref name="pages"/> = semua halaman job (indeks sesuai <see cref="SheetItem.PageIndex"/>).</summary>
+    public static Drawing RenderSide(IReadOnlyList<JobPage> pages, SheetSide side, PrintOptions o, double dpi, bool whitePaper)
     {
-        var size = PaperDip(paper);
+        var paperRect = new Rect(PaperDip(o.Paper));
         var g = new DrawingGroup();
         using (var dc = g.Open())
         {
-            var paperRect = new Rect(size);
-            if (whitePaper) dc.DrawRectangle(Brushes.White, null, paperRect);
-            else dc.DrawRectangle(Brushes.Transparent, null, paperRect); // tetapkan batas gambar = kertas
+            // Kertas putih untuk pratinjau; untuk cetak cukup transparan agar ukuran gambar = kertas.
+            dc.DrawRectangle(whitePaper ? Brushes.White : Brushes.Transparent, null, paperRect);
             dc.PushClip(new RectangleGeometry(paperRect));
-            double w0 = originalSize.Width * pl.Scale * DipPerMm, h0 = originalSize.Height * pl.Scale * DipPerMm;
-            double cx = (pl.X + pl.Width / 2) * DipPerMm, cy = (pl.Y + pl.Height / 2) * DipPerMm;
-            dc.PushTransform(new TranslateTransform(cx, cy));
-            dc.PushTransform(new RotateTransform(pl.Rotation));
-            dc.DrawImage(page, new Rect(-w0 / 2, -h0 / 2, w0, h0));
-            dc.Pop(); dc.Pop(); dc.Pop();
+            foreach (var item in side.Items) DrawItem(dc, pages[item.PageIndex], item, o, dpi);
+            dc.Pop();
         }
         g.Freeze();
         return g;
     }
 
-    /// <summary>Render lengkap satu halaman job (dipakai pratinjau dan cetak).</summary>
-    public static Drawing RenderPage(JobPage page, PrintOptions o, double dpi, bool whitePaper)
+    static void DrawItem(DrawingContext dc, JobPage page, SheetItem item, PrintOptions o, double dpi)
     {
-        var size = page.OriginalSize;
-        var pl = PageLayout.Compute(size, page.Rotation, o.Paper, o.Scale, o.AutoRotate);
+        var pl = item.Placement;
+        var src = item.Source;
+        var pageSize = page.OriginalSize;
         // Tidak perlu resolusi lebih tinggi dari yang dicetak (halaman diperkecil = butuh piksel lebih sedikit).
         double effDpi = Math.Max(30, dpi * Math.Min(1.0, pl.Scale));
         var raster = page.Document.Source.Render(page.PageIndex, effDpi, o.Color == ColorMode.Monochrome);
-        return BuildSheet(ToBitmap(raster), size, pl, o.Paper, whitePaper);
+        var image = ToBitmap(ImageProcessor.Apply(raster, o.Adjust));
+
+        dc.PushClip(new RectangleGeometry(new Rect(pl.X * DipPerMm, pl.Y * DipPerMm, pl.Width * DipPerMm, pl.Height * DipPerMm)));
+        // Pusat bagian sumber → pusat tempatnya di kertas; luruskan kemiringan kartu, putar, skala.
+        dc.PushTransform(new TranslateTransform(pl.CenterX * DipPerMm, pl.CenterY * DipPerMm));
+        dc.PushTransform(new RotateTransform(pl.Rotation));
+        dc.PushTransform(new ScaleTransform(pl.Scale, pl.Scale));
+        dc.PushTransform(new RotateTransform(-src.Angle));
+        dc.PushTransform(new TranslateTransform(-src.CenterX * DipPerMm, -src.CenterY * DipPerMm));
+        dc.DrawImage(image, new Rect(0, 0, pageSize.Width * DipPerMm, pageSize.Height * DipPerMm));
+        for (int i = 0; i < 6; i++) dc.Pop();
     }
 }
